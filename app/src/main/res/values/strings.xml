@@ -1,0 +1,7 @@
+<resources>
+    <string name="app_name">HandyLink</string>
+    <string name="clear">Clear</string>
+    <string name="title_activity_main">MainActivity</string>
+    <string name="title_activity_second">SecondActivity</string>
+    <string name="default_web_client_id" translatable="false">YOUR_GOOGLE_WEB_CLIENT_ID_HERE</string>
+</resources>

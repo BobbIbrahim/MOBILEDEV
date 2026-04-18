@@ -1,0 +1,357 @@
+package com.handylink.handylink.ui.uiMode.appContentUI.workerMode
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.Scaffold
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation.compose.NavHost
+import androidx.navigation.compose.composable
+import androidx.navigation.compose.rememberNavController
+import com.handylink.handylink.dataStore
+import com.handylink.handylink.model.account.AccountViewModel
+import com.handylink.handylink.model.category.CategoryViewModel
+import com.handylink.handylink.model.locations.LocationViewModel
+import com.handylink.handylink.model.messaging.ChatViewModel
+import com.handylink.handylink.model.offline.small.PreferencesRepositoryDataStore
+import com.handylink.handylink.model.offline.small.PreferencesViewModel
+import com.handylink.handylink.model.offline.small.PreferencesViewModelUserProfile
+import com.handylink.handylink.model.offline.small.PreferencesViewModelWorkerProfile
+import com.handylink.handylink.model.profile.ProfileViewModel
+import com.handylink.handylink.model.profile.WorkerProfileRepositoryFirestore
+import com.handylink.handylink.model.quickfix.QuickFixViewModel
+import com.handylink.handylink.model.search.AnnouncementRepositoryFirestore
+import com.handylink.handylink.model.search.AnnouncementViewModel
+import com.handylink.handylink.model.switchModes.ModeViewModel
+import com.handylink.handylink.ui.dashboard.DashboardScreen
+import com.handylink.handylink.ui.elements.QuickFixOfflineBar
+import com.handylink.handylink.ui.navigation.BottomNavigationMenu
+import com.handylink.handylink.ui.navigation.NavigationActions
+import com.handylink.handylink.ui.uiMode.appContentUI.userModeUI.camera.QuickFixDisplayImages
+import com.handylink.handylink.ui.uiMode.appContentUI.userModeUI.home.MessageScreen
+import com.handylink.handylink.ui.uiMode.appContentUI.userModeUI.profile.AccountConfigurationScreen
+import com.handylink.handylink.ui.uiMode.appContentUI.userModeUI.quickfix.QuickFixOnBoarding
+import com.handylink.handylink.ui.uiMode.appContentUI.userModeUI.search.AnnouncementDetailScreen
+import com.handylink.handylink.ui.uiMode.appContentUI.workerMode.announcements.AnnouncementsScreen
+import com.handylink.handylink.ui.uiMode.appContentUI.workerMode.messages.MessagesScreen
+import com.handylink.handylink.ui.uiMode.appContentUI.workerMode.profile.WorkerProfileScreen
+import com.handylink.handylink.ui.uiMode.appContentUI.workerMode.quickfix.QuickFixBilling
+import com.handylink.handylink.ui.uiMode.workerMode.navigation.WORKER_TOP_LEVEL_DESTINATIONS
+import com.handylink.handylink.ui.uiMode.workerMode.navigation.WorkerRoute
+import com.handylink.handylink.ui.uiMode.workerMode.navigation.WorkerScreen
+import com.handylink.handylink.ui.uiMode.workerMode.navigation.getBottomBarIdWorker
+import com.google.firebase.Firebase
+import com.google.firebase.firestore.firestore
+import com.google.firebase.storage.storage
+import kotlinx.coroutines.delay
+
+@Composable
+fun WorkerModeNavGraph(
+    modeViewModel: ModeViewModel,
+    isOffline: Boolean,
+    appContentNavigationActions: NavigationActions,
+    preferencesViewModel: PreferencesViewModel,
+    accountViewModel: AccountViewModel,
+    rootMainNavigationActions: NavigationActions,
+    workerPreferenceViewModel: PreferencesViewModelWorkerProfile,
+    locationViewModel: LocationViewModel,
+    userViewModel: ProfileViewModel,
+    workerViewModel: ProfileViewModel,
+    quickFixViewModel: QuickFixViewModel,
+    chatViewModel: ChatViewModel,
+    categoryViewModel: CategoryViewModel,
+    userPreferencesViewModel: PreferencesViewModelUserProfile
+) {
+  val context = LocalContext.current
+  val workerNavController = rememberNavController()
+  val workerNavigationActions = remember { NavigationActions(workerNavController) }
+
+  // Create required repositories
+  val announcementRepository =
+      AnnouncementRepositoryFirestore(db = Firebase.firestore, storage = Firebase.storage)
+  val preferencesRepository = PreferencesRepositoryDataStore(context.dataStore)
+  val workerProfileRepository =
+      WorkerProfileRepositoryFirestore(db = Firebase.firestore, storage = Firebase.storage)
+  val announcementViewModel: AnnouncementViewModel =
+      viewModel(
+          factory =
+              AnnouncementViewModel.workerFactory(
+                  announcementRepository = announcementRepository,
+                  preferencesRepository = preferencesRepository,
+                  workerProfileRepository = workerProfileRepository))
+  var currentScreen by remember { mutableStateOf<String?>(null) }
+  val shouldShowBottomBar by remember {
+    derivedStateOf {
+      currentScreen?.let { it != WorkerScreen.ACCOUNT_CONFIGURATION } ?: true &&
+          currentScreen?.let { it != WorkerScreen.MESSAGES } ?: true &&
+          currentScreen?.let { it != WorkerScreen.QUIKFIX_ONBOARDING } ?: true &&
+          currentScreen?.let { it != WorkerScreen.QUICKFIX_BILLING } ?: true &&
+          currentScreen?.let {
+            it != WorkerScreen.ANNOUNCEMENT_DETAIL && it != WorkerScreen.DISPLAY_IMAGES
+          } ?: true
+    }
+  }
+  val startDestination by modeViewModel.onSwitchStartDestWorker.collectAsState()
+  var showBottomBar by remember { mutableStateOf(false) }
+
+  // Delay the appearance of the bottom bar
+  LaunchedEffect(shouldShowBottomBar) {
+    if (shouldShowBottomBar) {
+      delay(200) // Adjust the delay duration (in milliseconds) as needed
+      showBottomBar = true
+    } else {
+      showBottomBar = false
+    }
+  }
+  Box(modifier = Modifier.fillMaxSize()) {
+    Scaffold(
+        topBar = { QuickFixOfflineBar(isVisible = isOffline) },
+        modifier = Modifier.fillMaxSize()) { innerPadding ->
+          // Main content area
+          Box(
+              modifier = Modifier.fillMaxSize().padding(innerPadding) // Scaffold padding
+              ) {
+                // NavHost for worker routes
+                NavHost(
+                    navController = workerNavigationActions.navController,
+                    startDestination = startDestination,
+                    modifier = Modifier.fillMaxSize()) {
+                      composable(WorkerRoute.HOME) {
+                        HomeNavHost(
+                            onScreenChange = { currentScreen = it },
+                            workerNavigationActions,
+                            userViewModel,
+                            workerViewModel,
+                            accountViewModel,
+                            quickFixViewModel,
+                            modeViewModel,
+                            locationViewModel,
+                            chatViewModel,
+                            preferencesViewModel,
+                            announcementViewModel,
+                            categoryViewModel)
+                      }
+                      composable(WorkerRoute.MESSAGES) {
+                        MessagesNavHost(onScreenChange = { currentScreen = it })
+                      }
+                      composable(WorkerRoute.ANNOUNCEMENT) {
+                        AnnouncementsNavHost(
+                            announcementViewModel = announcementViewModel,
+                            preferencesViewModel = preferencesViewModel,
+                            workerProfileViewModel = workerViewModel,
+                            categoryViewModel = categoryViewModel,
+                            accountViewModel = accountViewModel,
+                            onScreenChange = { currentScreen = it })
+                      }
+                      composable(WorkerRoute.PROFILE) {
+                        ProfileNavHost(
+                            onScreenChange = { currentScreen = it },
+                            appContentNavigationActions,
+                            preferencesViewModel,
+                            modeViewModel,
+                            accountViewModel,
+                            workerNavigationActions,
+                            rootMainNavigationActions,
+                            workerPreferenceViewModel,
+                            userPreferencesViewModel)
+                      }
+                    }
+
+                // Bottom navigation bar at the bottom
+                AnimatedVisibility(
+                    visible = showBottomBar,
+                    enter = slideInVertically { fullHeight -> fullHeight }, // Slide in from bottom
+                    exit = slideOutVertically { fullHeight -> fullHeight }, // Slide out to bottom
+                    modifier =
+                        Modifier.align(Alignment.BottomCenter) // Align at bottom of this parent Box
+                            .zIndex(1f)
+                            .testTag("BNM")) {
+                      BottomNavigationMenu(
+                          onTabSelect = { selectedDestination ->
+                            workerNavigationActions.navigateTo(selectedDestination)
+                          },
+                          navigationActions = workerNavigationActions,
+                          tabList = WORKER_TOP_LEVEL_DESTINATIONS,
+                          getBottomBarId = getBottomBarIdWorker)
+                    }
+              }
+        }
+  }
+}
+
+@Composable
+fun MessagesNavHost(onScreenChange: (String) -> Unit) {
+  val dashboardNavController = rememberNavController()
+  val navigationActions = remember { NavigationActions(dashboardNavController) }
+
+  BackHandler { navigationActions.goBack() }
+  LaunchedEffect(navigationActions.currentScreen) {
+    onScreenChange(navigationActions.currentScreen)
+  }
+  NavHost(navController = dashboardNavController, startDestination = WorkerScreen.MESSAGES) {
+    composable(WorkerScreen.MESSAGES) { MessagesScreen() }
+  }
+}
+
+@Composable
+fun AnnouncementsNavHost(
+    announcementViewModel: AnnouncementViewModel,
+    preferencesViewModel: PreferencesViewModel,
+    workerProfileViewModel: ProfileViewModel,
+    categoryViewModel: CategoryViewModel,
+    accountViewModel: AccountViewModel,
+    onScreenChange: (String) -> Unit,
+) {
+  val announcementsNavController = rememberNavController()
+  val navigationActions = remember { NavigationActions(announcementsNavController) }
+  BackHandler { navigationActions.goBack() }
+  LaunchedEffect(navigationActions.currentScreen) {
+    onScreenChange(navigationActions.currentScreen)
+  }
+  NavHost(
+      navController = announcementsNavController,
+      startDestination = WorkerScreen.ANNOUNCEMENT,
+  ) {
+    composable(WorkerScreen.ANNOUNCEMENT) {
+      AnnouncementsScreen(
+          announcementViewModel,
+          preferencesViewModel,
+          workerProfileViewModel,
+          categoryViewModel,
+          accountViewModel,
+          navigationActions)
+    }
+    composable(WorkerScreen.DISPLAY_IMAGES) {
+      QuickFixDisplayImages(
+          navigationActions = navigationActions,
+          preferencesViewModel = preferencesViewModel,
+          announcementViewModel = announcementViewModel)
+    }
+    composable(WorkerScreen.ANNOUNCEMENT_DETAIL) {
+      AnnouncementDetailScreen(
+          announcementViewModel, categoryViewModel, preferencesViewModel, navigationActions)
+    }
+  }
+}
+
+@Composable
+fun HomeNavHost(
+    onScreenChange: (String) -> Unit = {},
+    navigationActionsRoot: NavigationActions,
+    userViewModel: ProfileViewModel,
+    workerViewModel: ProfileViewModel,
+    accountViewModel: AccountViewModel,
+    quickFixViewModel: QuickFixViewModel,
+    modeViewModel: ModeViewModel,
+    locationViewModel: LocationViewModel,
+    chatViewModel: ChatViewModel,
+    preferencesViewModel: PreferencesViewModel,
+    announcementViewModel: AnnouncementViewModel,
+    categoryViewModel: CategoryViewModel
+) {
+  val homeNavController = rememberNavController()
+  val navigationActions = remember { NavigationActions(homeNavController) }
+  BackHandler { navigationActions.goBack() }
+
+  LaunchedEffect(navigationActions.currentScreen) {
+    onScreenChange(navigationActions.currentScreen)
+  }
+  NavHost(navController = homeNavController, startDestination = WorkerScreen.HOME) {
+    composable(WorkerScreen.HOME) {
+      DashboardScreen(
+          navigationActions,
+          userViewModel,
+          workerViewModel,
+          accountViewModel,
+          quickFixViewModel,
+          chatViewModel,
+          preferencesViewModel,
+          announcementViewModel,
+          categoryViewModel)
+    }
+
+    composable(WorkerScreen.QUIKFIX_ONBOARDING) {
+      QuickFixOnBoarding(
+          navigationActionsRoot,
+          navigationActions,
+          modeViewModel,
+          quickFixViewModel,
+          preferencesViewModel,
+          userViewModel,
+          workerViewModel,
+          locationViewModel,
+          accountViewModel,
+          chatViewModel,
+          categoryViewModel,
+      )
+    }
+
+    composable(WorkerScreen.QUICKFIX_BILLING) {
+      QuickFixBilling(quickFixViewModel, navigationActions, navigationActionsRoot)
+    }
+
+    composable(WorkerScreen.MESSAGES) {
+      MessageScreen(
+          chatViewModel,
+          navigationActions,
+          quickFixViewModel,
+          preferencesViewModel,
+          workerViewModel,
+          accountViewModel)
+    }
+  }
+}
+
+@Composable
+fun ProfileNavHost(
+    onScreenChange: (String) -> Unit,
+    appContentNavigationActions: NavigationActions,
+    preferencesViewModel: PreferencesViewModel,
+    modeViewModel: ModeViewModel,
+    accountViewModel: AccountViewModel,
+    workerNavigationActions: NavigationActions,
+    rootMainNavigationActions: NavigationActions,
+    workerPreferenceViewModel: PreferencesViewModelWorkerProfile,
+    userPreferencesViewModel: PreferencesViewModelUserProfile
+) {
+  val profileNavController = rememberNavController()
+  val profileNavigationActions = remember { NavigationActions(profileNavController) }
+  BackHandler { profileNavigationActions.goBack() }
+
+  LaunchedEffect(profileNavigationActions.currentScreen) {
+    onScreenChange(profileNavigationActions.currentScreen)
+  }
+  NavHost(navController = profileNavController, startDestination = WorkerScreen.PROFILE) {
+    composable(WorkerScreen.PROFILE) {
+      WorkerProfileScreen(
+          workerNavigationActions,
+          profileNavigationActions,
+          rootMainNavigationActions,
+          preferencesViewModel,
+          workerPreferenceViewModel,
+          appContentNavigationActions,
+          modeViewModel,
+          userPreferencesViewModel)
+    }
+    composable(WorkerScreen.ACCOUNT_CONFIGURATION) {
+      AccountConfigurationScreen(profileNavigationActions, accountViewModel, preferencesViewModel)
+    }
+  }
+}
